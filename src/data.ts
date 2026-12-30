@@ -1,0 +1,14 @@
+export type Body = { name: string; kind: string; color: string; radius: number; orbit: number; phase: number; diameter: number; period: number; distance: number; rotation: number; tilt: number; description: string }
+export const bodies: Body[] = [
+  {name:'Sun',kind:'G-type star',color:'#ffbc63',radius:3.2,orbit:0,phase:0,diameter:1392000,period:0,distance:0,rotation:609.1,tilt:7.25,description:'Our solar system begins here. A luminous sphere of plasma, powering the worlds that travel around it.'},
+  {name:'Mercury',kind:'Terrestrial planet',color:'#aaa59d',radius:.44,orbit:5.8,phase:2.5,diameter:4879,period:88,distance:57.9,rotation:1407.6,tilt:.034,description:'A small, cratered world on the innermost orbit. Its ancient surface carries the marks of countless impacts.'},
+  {name:'Venus',kind:'Terrestrial planet',color:'#e2bb7e',radius:.72,orbit:8,phase:4.2,diameter:12104,period:224.7,distance:108.2,rotation:-5832.5,tilt:177.4,description:'A rocky world wrapped in thick clouds. Its dense atmosphere makes it the hottest planet in our solar system.'},
+  {name:'Earth',kind:'Terrestrial planet',color:'#6ca8ef',radius:.78,orbit:10.6,phase:.5,diameter:12756,period:365.2,distance:149.6,rotation:23.9,tilt:23.4,description:'Our ocean world. A thin atmosphere and liquid water sustain the only life we currently know in the universe.'},
+  {name:'Mars',kind:'Terrestrial planet',color:'#df8062',radius:.59,orbit:13.4,phase:2,diameter:6792,period:687,distance:228,rotation:24.6,tilt:25.2,description:'The red planet. Rust-colored terrain, polar ice, and vast valleys preserve clues to a wetter past.'},
+  {name:'Jupiter',kind:'Gas giant',color:'#d7b08c',radius:1.85,orbit:18.4,phase:5.5,diameter:142984,period:4331,distance:778.5,rotation:9.9,tilt:3.1,description:'A world of swirling clouds. The largest planet in our solar system is a gas giant with powerful atmospheric storms.'},
+  {name:'Saturn',kind:'Gas giant',color:'#e4cca0',radius:1.55,orbit:25,phase:.55,diameter:120536,period:10747,distance:1432,rotation:10.7,tilt:26.7,description:'An extraordinary world of ice and light. Broad rings of icy particles surround this pale, banded gas giant.'},
+  {name:'Uranus',kind:'Ice giant',color:'#8fdbdf',radius:1.1,orbit:31.4,phase:3.5,diameter:51118,period:30589,distance:2867,rotation:-17.2,tilt:97.8,description:'A pale blue ice giant with an unusual orientation. Its tilted axis makes it appear to roll along its orbit.'},
+  {name:'Neptune',kind:'Ice giant',color:'#4f79e9',radius:1.06,orbit:37,phase:4.8,diameter:49528,period:59800,distance:4515,rotation:16.1,tilt:28.3,description:'Beyond the familiar light. This deep blue ice giant is the most distant planet in our solar system.'},
+]
+export const factSource = 'https://nssdc.gsfc.nasa.gov/planetary/factsheet/'
+export const sunSource = 'https://nssdc.gsfc.nasa.gov/planetary/factsheet/ves.html'
