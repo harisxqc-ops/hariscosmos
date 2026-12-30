@@ -1,7 +1,12 @@
 import * as THREE from 'three'
 const linearToSRGB = (value:number) => value <= .0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - .055
+// A bounded set of nine shared textures survives mode switches without CPU regeneration.
+const textureCache = new Map<string, THREE.CanvasTexture>()
 // Deterministic, original procedural artwork; no downloaded textures.
 export function makeTexture(name: string, base: string) {
+  const key = `${name}:${base}`
+  const cached = textureCache.get(key)
+  if (cached) return cached
   const width=512, height=256
   const canvas=document.createElement('canvas'); canvas.width=width; canvas.height=height
   const ctx=canvas.getContext('2d')!
@@ -36,5 +41,6 @@ export function makeTexture(name: string, base: string) {
   }
   if(name==='Jupiter') {ctx.fillStyle='#aa6345';ctx.beginPath();ctx.ellipse(width*.625,height*.6,24,10,.15,0,Math.PI*2);ctx.fill()}
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=THREE.RepeatWrapping
+  textureCache.set(key, texture)
   return texture
 }

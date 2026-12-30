@@ -1,6 +1,6 @@
-# Cosmos · Phase 1
+# Cosmos: Odyssey · Phase 2
 
-A standalone, local 3D solar system explorer built with Vite, React, TypeScript, Three.js, React Three Fiber, and Drei. No accounts, database, API keys, paid services, or remote runtime assets. This directory is its own project; it does not depend on or modify another website.
+A standalone, local 3D solar system explorer and arcade flight game built with Vite, React, TypeScript, Three.js, React Three Fiber, and Drei. Phase 2 extends the existing Phase 1 checkpoint `d6edf66` in place, sharing its solar system, procedural planet materials, and NASA fact data. No accounts, database, API keys, paid services, or remote runtime assets. This directory is its own project; it does not depend on or modify another website.
 
 ## Run locally
 
@@ -18,9 +18,9 @@ npm run build
 npm run preview
 ```
 
-The build is written to `dist/`. Serve it over HTTP; do not open `index.html` with a `file://` URL. No deployment or push is part of Phase 1.
+The build is written to `dist/`. Serve it over HTTP; do not open `index.html` with a `file://` URL. No deployment or push is part of either phase.
 
-## Explore
+## Observatory Mode
 
 - Drag with the mouse or one finger to orbit. Scroll or pinch with two fingers to zoom.
 - Click a planet in the scene or select it in the bottom strip. The camera smoothly focuses and follows its orbit; dragging interrupts the focus animation.
@@ -70,4 +70,56 @@ Phase 1 verification: production build passed; all 4 browser tests passed. Visua
 - `src/style.css`: responsive glass HUD and local CSS planet thumbnails.
 - `tests/explorer.spec.ts`: browser interaction tests.
 
-Phase 1 intentionally stops at the solar system explorer: no moons, missions, realistic ephemerides, persistent settings, audio, backend, deployment, or analytics.
+The Phase 1 explorer remains available as Observatory Mode. Phase 2 adds the following local game without replacing that scene.
+
+## Pilot Mode — the Wayfarer expedition
+
+Select **Launch Pilot Mode** in the observatory header. The original Wayfarer scout starts near Earth, with Saturn selected. It has a procedural mesh hull, canopy, wings, twin engines, navigation lights, and animated exhaust trails. Switch between a trailing third-person camera and a first-person view with an illustrated cockpit frame. No downloaded spaceship or visual assets are used.
+
+| Control | Action |
+| --- | --- |
+| W / S | Increase / decrease throttle; forward thrust persists until reduced or braked |
+| A / D | Strafe left / right |
+| Q / E | Descend / ascend |
+| Drag the sky / arrow keys | Steer in yaw and pitch; no pointer lock required |
+| Hold Shift / Space | Boost / brake |
+| C | Toggle camera |
+| O | Enter or leave safe orbit when in range |
+| F | Scan while orbit assist is active |
+| P / Escape | Pause or resume flight |
+
+On phones, use the steering pad or drag the sky, adjust the throttle slider, and hold Boost or Brake. Camera, pause/reset, navigation, orbit, and scanning buttons work on both desktop and mobile. Pointer cancellation and window blur release held inputs. Changing tabs pauses flight. Opening the handbook or discovery log pauses flight; closing the panel resumes it.
+
+**First expedition:** launch near Earth → warp or fly to Saturn → enter orbit → scan rings → select Earth and return. The mission advances from actual position and scan completion. After finishing, free exploration continues. Reset flight cancels warp/scans, clears motion and input, resets the mission, and returns safely near Earth. Switching to Observatory unloads the flight scene; returning starts a fresh flight.
+
+The navigation selector and radar refer to the same world coordinates as the ship. Align course turns the ship toward its destination and stops the throttle; raise throttle afterwards to fly toward it. Warp follows a smooth elevated route with a controlled arrival outside the protected zone. The star streaks are procedural and disabled under reduced-motion preferences.
+
+## Fictional flight model and safety
+
+- **All movement, speeds, distances, warp travel, protective zones, and orbit assistance are fictional/illustrative.** HUD `u` and `u/s` are arbitrary game units, never kilometers or real spacecraft performance. The footer labels the compressed scale.
+- Pilot Mode holds the planetary centers at their illustrative Phase 1 starting positions so navigation remains predictable. Axial rotation continues. Observatory Mode retains its animated orbital model.
+- Smooth acceleration, drag, strafing and boost are arcade mechanics, not aerospace simulation. There is no fuel, combat, damage, landing, or flight below a planet’s surface.
+- Manual flight, warp and orbit assist all use segment/sphere collision checks, including overlap recovery. Protected spheres enclose each planet and the ship; Saturn’s sphere encloses its entire ring system. The chase camera has separate surface protection. Approaches trigger caution and throttle limiting; turning, strafing, warp, or reset can move the ship away.
+- A soft boundary at 100 game units keeps the scene navigable. Warp and reset remain available there. These limits are intentionally generous for this compressed solar system.
+- Scan requires orbit assist. Manual input, changing destinations or starting warp cancels an incomplete scan. Pause freezes flight, warp and scan progress. Camera selection remains available while paused.
+- Quality is shared between modes for the current session. Low defaults on narrow screens, uses fewer stars and simpler meshes, renders at 1× pixel ratio and omits added atmospheric glow. No postprocessing pipeline or external media downloads are required.
+
+## Local discoveries and scientific records
+
+Approaching a body marks it visited; completing its scan unlocks a scientific record in **Discovery log**. Records reuse the NASA facts and source links above. Saturn’s ring survey also cites [NASA’s Saturn facts — Rings](https://science.nasa.gov/saturn/facts/), checked December 30, 2026. Scan animations and gameplay measurements are fictional; the explicitly labeled NASA record contains the scientific information.
+
+The discovery log uses only `localStorage`, under `cosmos.odyssey.discoveries.v1`, storing a visited/scanned boolean for each body. It persists across reloads and flight resets in the same browser and origin. Different localhost ports are different origins. Private browsing or storage restrictions can prevent persistence; the log reports this and remains usable for the session. Malformed data is validated and ignored safely. Mission and flight state are session-only. No information is sent anywhere. NASA links only open when selected.
+
+## Phase 2 verification and files
+
+Final Phase 2 result: `npm run build` passed and `npm test` passed **all 11 tests** (four Observatory browser tests, three physics tests, four Pilot browser tests). The final suite completed in 6.9 minutes using software WebGL. The Saturn round trip and discovery persistence after a real page reload passed. Desktop, cockpit, archive, and 390×844 / 375×667 touch layouts were captured and visually reviewed. The production JavaScript bundle is approximately 340 KB gzipped; Vite's size warning is non-blocking.
+
+Run `npm run build` before `npm test`; browser tests serve that production build. The existing four observatory tests still run, with screenshot output redirected to `screenshots/phase2-observatory/` so previously edited Phase 1 screenshots are preserved. Pilot captures are in `screenshots/phase2/`.
+
+- `tests/flight-physics.spec.ts`: continuous high-speed collision, inside-sphere recovery, all 81 warp routes with per-frame clearance checks, orbit safety, interrupted scans, paused progress, mission completion, and reset.
+- `tests/pilot.spec.ts`: browser keyboard/mouse flight, boost/brake, camera switching, real collision approach, warp/recovery, scanning, the Saturn round trip, discovery persistence, mobile touch input, compact layout, WebGL fallback and storage failures.
+- `src/flight/model.ts`: deterministic flight/mission model, collision protection and local journal validation.
+- `src/flight/FlightScene.tsx`: original ship, thrusters, camera follow, warp streaks and shared solar system.
+- `src/flight/PilotMode.tsx` and `pilot.css`: flight HUD, navigation map, mobile steering, cockpit frame, manual and discovery archive.
+
+Browser touch tests emulate devices; they are not physical-phone performance measurements. Software WebGL testing can run slowly. Vite’s non-blocking bundle-size warning remains because the Three.js application is bundled locally. Phase 2 stops here: no deployment, push, backend, external API, multiplayer, audio, or monetization.

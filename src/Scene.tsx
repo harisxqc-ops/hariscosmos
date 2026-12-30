@@ -13,12 +13,12 @@ const position = (body: Body, time: number, out: THREE.Vector3) => {
   const a=body.phase+time*.14/Math.pow(Math.max(body.period,88)/88,.35)
   return out.set(Math.cos(a)*body.orbit,0,Math.sin(a)*body.orbit)
 }
-function Planet({body,index,time,selected,onSelect,quality,labels}: {body: Body;index:number;time:React.RefObject<number>;selected:boolean;onSelect:()=>void;quality:Quality;labels:boolean}) {
+function Planet({body,index,time,selected,onSelect,quality,labels,fixed=false}: {body: Body;index:number;time:React.RefObject<number>;selected:boolean;onSelect:()=>void;quality:Quality;labels:boolean;fixed?:boolean}) {
   const group=useRef<THREE.Group>(null!),surface=useRef<THREE.Mesh>(null!)
   const texture=useMemo(()=>makeTexture(body.name,body.color),[body])
-  useEffect(()=>()=>texture.dispose(),[texture])
+  // Shared application-lifetime texture; mode switches must not dispose another scene's map.
   useFrame(()=>{
-    position(body,time.current,group.current.position)
+    position(body,fixed?0:time.current,group.current.position)
     surface.current.rotation.y=time.current*.25*(body.rotation<0?-1:1)/Math.pow(Math.abs(body.rotation)/24,.25)
   })
   const segments=quality==='Low'?24:quality==='High'?64:40
@@ -34,8 +34,20 @@ function Planet({body,index,time,selected,onSelect,quality,labels}: {body: Body;
       </mesh>)}
     </group>
     {index===0 && <mesh><sphereGeometry args={[body.radius*1.18,32,32]}/><shaderMaterial transparent depthWrite={false} blending={THREE.AdditiveBlending} side={THREE.BackSide} uniforms={{glowColor:{value:new THREE.Color('#fb9c35')}}} vertexShader={'varying vec3 n; varying vec3 v; void main(){ vec4 p=modelViewMatrix*vec4(position,1.); n=normalize(normalMatrix*normal); v=normalize(-p.xyz); gl_Position=projectionMatrix*p; }'} fragmentShader={'uniform vec3 glowColor; varying vec3 n; varying vec3 v; void main(){ float a=pow(1.-abs(dot(n,v)),3.); gl_FragColor=vec4(glowColor,a*.55); }'}/></mesh>}
+    {fixed && quality!=='Low' && [2,3,7,8].includes(index) && <mesh><sphereGeometry args={[body.radius*1.035,32,24]}/><shaderMaterial transparent depthWrite={false} blending={THREE.AdditiveBlending} uniforms={{tint:{value:new THREE.Color(body.color)}}} vertexShader={'varying vec3 n; varying vec3 v; void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=normalize(-p.xyz);gl_Position=projectionMatrix*p;}'} fragmentShader={'uniform vec3 tint;varying vec3 n;varying vec3 v;void main(){float rim=pow(1.-max(0.,dot(n,v)),3.);gl_FragColor=vec4(tint,rim*.5);}'}/></mesh>}
     {labels && <Html position={[0,body.radius+(.65),0]} center zIndexRange={[10,0]} style={{pointerEvents:'none'}}><span className={`world-label ${selected?'chosen':''}`}>{body.name}</span></Html>}
   </group>
+}
+export function SolarSystem({time,quality,selected,onSelect,labels,orbits,fixed=false}: {time:React.RefObject<number>;quality:Quality;selected:number|null;onSelect:(i:number)=>void;labels:boolean;orbits:boolean;fixed?:boolean}) {
+  const paths=useMemo(()=>bodies.slice(1).map(body=>Array.from({length:193},(_,i)=>new THREE.Vector3(Math.cos(i/192*Math.PI*2)*body.orbit,0,Math.sin(i/192*Math.PI*2)*body.orbit))),[])
+  return <>
+    <color attach="background" args={['#03060c']}/>
+    <ambientLight intensity={fixed?.5:.42}/>
+    <pointLight position={[0,0,0]} intensity={145} decay={1} color="#fff1d8"/>
+    <Stars radius={150} depth={90} count={quality==='Low'?900:quality==='High'?5000:2600} factor={fixed?3.4:2.5} saturation={.12} fade speed={0}/>
+    {orbits&&paths.map((points,i)=><Line key={i} points={points} color={selected===i+1?'#5a9dc4':'#273343'} transparent opacity={selected===i+1?.65:.48} lineWidth={selected===i+1?1.3:.7}/>)}
+    {bodies.map((body,index)=><Planet key={body.name} body={body} index={index} time={time} selected={selected===index} onSelect={()=>onSelect(index)} quality={quality} labels={labels} fixed={fixed}/>)}
+  </>
 }
 export default function Scene(props:Props) {
   const time=useRef(0), controls=useRef<OrbitControlsImpl>(null!)
@@ -43,7 +55,6 @@ export default function Scene(props:Props) {
   const mobile=size.width<650
   const transitioning=useRef(true),last=useRef(new THREE.Vector3()),target=useRef(new THREE.Vector3()),desired=useRef(new THREE.Vector3())
   const previousSelection=useRef<number|null>(null)
-  const paths=useMemo(()=>bodies.slice(1).map(body=>Array.from({length:193},(_,i)=>new THREE.Vector3(Math.cos(i/192*Math.PI*2)*body.orbit,0,Math.sin(i/192*Math.PI*2)*body.orbit))),[])
   useEffect(()=>{
     if(camera instanceof THREE.PerspectiveCamera){
       if(props.selected!==null)camera.setViewOffset(size.width,size.height,mobile?0:size.width*.07,mobile?size.height*(size.height<740?.26:.17):0,size.width,size.height)
@@ -74,12 +85,7 @@ export default function Scene(props:Props) {
     c.update()
   })
   return <>
-    <color attach="background" args={['#03060c']}/>
-    <ambientLight intensity={.42}/>
-    <pointLight position={[0,0,0]} intensity={145} decay={1} color="#fff1d8"/>
-    <Stars radius={150} depth={90} count={props.quality==='Low'?900:props.quality==='High'?5000:2600} factor={2.5} saturation={.12} fade speed={0}/>
-    {props.orbits&&paths.map((points,i)=><Line key={i} points={points} color={props.selected===i+1?'#5a9dc4':'#273343'} transparent opacity={props.selected===i+1?.65:.48} lineWidth={props.selected===i+1?1.3:.7}/>)}
-    {bodies.map((body,index)=><Planet key={body.name} body={body} index={index} time={time} selected={props.selected===index} onSelect={()=>props.onSelect(index)} quality={props.quality} labels={props.labels}/>)}
+    <SolarSystem time={time} quality={props.quality} selected={props.selected} onSelect={props.onSelect} labels={props.labels} orbits={props.orbits}/>
     <OrbitControls ref={controls} makeDefault enablePan={false} enableDamping dampingFactor={.075} maxDistance={240} maxPolarAngle={Math.PI*.94} onStart={()=>{transitioning.current=false}}/>
   </>
 }
