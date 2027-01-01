@@ -11,4 +11,6 @@ export const bodies: Body[] = [
   {name:'Neptune',kind:'Ice giant',color:'#4f79e9',radius:1.06,orbit:37,phase:4.8,diameter:49528,period:59800,distance:4515,rotation:16.1,tilt:28.3,description:'Beyond the familiar light. This deep blue ice giant is the most distant planet in our solar system.'},
 ]
 export const factSource = 'https://nssdc.gsfc.nasa.gov/planetary/factsheet/'
+// Appended to preserve every existing planet index and saved journal entry.
+bodies.push({name:'Moon',kind:'Natural satellite',color:'#9b9994',radius:.32,orbit:10.6,phase:.5,diameter:3475,period:27.3,distance:149.6,rotation:655.7,tilt:6.7,description:'Earth’s natural satellite. Impact craters and ancient basalt plains preserve a long geological history.'})
 export const sunSource = 'https://nssdc.gsfc.nasa.gov/planetary/factsheet/ves.html'

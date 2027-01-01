@@ -4,38 +4,30 @@ import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { SolarSystem, type Quality } from '../Scene'
 import { bodies } from '../data'
-import { centers, type FlightInput, FlightModel, type FlightSnapshot } from './model'
+import { centers, clearInput, type FlightInput, FlightModel, type FlightSnapshot } from './model'
+import Spacecraft from './Spacecraft'
+import SurfaceScene from './SurfaceScene'
+import { gapRadius, protectRings, ringWorld } from './rings'
+import { landing, terrainHeight } from './terrain'
 
-function Wayfarer({model}:{model:FlightModel}) {
-  const ship=useRef<THREE.Group>(null!),hull=useRef<THREE.Group>(null!),exhaust=useRef<THREE.Group>(null!)
-  useFrame(({camera})=>{
-    ship.current.position.copy(model.position);ship.current.quaternion.copy(model.orientation)
-    hull.current.visible=model.camera==='chase'&&camera.position.distanceTo(model.position)>.8
-    const power=model.warp?3:model.boosted?2.2:.2+model.throttle
-    exhaust.current.scale.z=power*(1+Math.sin(model.simulationTime*40)*.06)
-    exhaust.current.visible=model.camera==='chase'
+function CockpitInterior({model}:{model:FlightModel}){
+  const group=useRef<THREE.Group>(null!),screen=useMemo(()=>{const canvas=document.createElement('canvas');canvas.width=512;canvas.height=256;return{canvas,texture:new THREE.CanvasTexture(canvas)}},[])
+  const last=useRef(0)
+  useEffect(()=>()=>screen.texture.dispose(),[screen])
+  useFrame(({camera},dt)=>{
+    group.current.visible=model.camera==='cockpit'&&!model.surface;group.current.position.copy(camera.position);group.current.quaternion.copy(camera.quaternion)
+    last.current+=dt;if(last.current<.15)return;last.current=0
+    const ctx=screen.canvas.getContext('2d')!,s=model.snapshot();ctx.fillStyle='#091218';ctx.fillRect(0,0,512,256);ctx.strokeStyle='#45616b';ctx.strokeRect(8,8,496,240);ctx.fillStyle='#aabfbf';ctx.font='18px monospace';ctx.fillText('WAYFARER  /  FLIGHT SYSTEMS',22,35);ctx.font='38px monospace';ctx.fillText(`${s.speed.toFixed(1)} u/s`,22,93);ctx.font='18px monospace';ctx.fillText(`THRUST ${Math.round(s.throttle*100)}%`,22,135);ctx.fillText(`RANGE ${s.distance.toFixed(1)} u`,22,170);ctx.fillText(s.assist?'ORBIT ASSIST':s.paused?'PAUSED':'MANUAL FLIGHT',22,215);ctx.strokeStyle='#9bb1b3';ctx.beginPath();ctx.arc(385,125,65,0,Math.PI*2);ctx.moveTo(325,125);ctx.lineTo(445,125);ctx.moveTo(385,65);ctx.lineTo(385,185);ctx.stroke();screen.texture.needsUpdate=true
   })
-  return <group ref={ship}>
-    <group ref={hull}>
-      <mesh rotation={[-Math.PI/2,0,Math.PI/4]} scale={[.65,1,.4]}><coneGeometry args={[.38,1,4]}/><meshStandardMaterial color="#a5b7ca" metalness={.7} roughness={.38}/></mesh>
-      <mesh position={[0,.11,-.12]} scale={[.13,.09,.24]}><sphereGeometry args={[1,12,8]}/><meshStandardMaterial color="#132a3e" metalness={.85} roughness={.2} emissive="#326586" emissiveIntensity={.4}/></mesh>
-      {[-1,1].map(side=><group key={side}>
-        <mesh position={[side*.3,-.015,.12]} rotation={[0,0,side*.1]} scale={[.45,.035,.32]}><boxGeometry/><meshStandardMaterial color="#51677d" metalness={.65} roughness={.45}/></mesh>
-        <mesh position={[side*.27,0,.27]} rotation={[Math.PI/2,0,0]}><cylinderGeometry args={[.085,.1,.3,12]}/><meshStandardMaterial color="#273344" metalness={.8}/></mesh>
-        <mesh position={[side*.27,0,.425]}><circleGeometry args={[.067,12]}/><meshBasicMaterial color="#a9f4ff" side={THREE.DoubleSide}/></mesh>
-        <mesh position={[side*.48,0,.1]}><sphereGeometry args={[.025,8,6]}/><meshBasicMaterial color={side===1?'#70e4da':'#f5a382'}/></mesh>
-        <mesh position={[side*.14,.13,.26]} rotation={[0,0,side*.3]}><boxGeometry args={[.035,.23,.18]}/><meshStandardMaterial color="#829cb3" metalness={.6}/></mesh>
-      </group>)}
-    </group>
-    <group ref={exhaust} position={[0,0,.43]}>
-      {[-1,1].map(side=><group key={side} position={[side*.27,0,0]}>
-        <mesh position={[0,0,.24]} rotation={[Math.PI/2,0,0]}><coneGeometry args={[.065,.5,10]}/><meshBasicMaterial color="#9deeff" transparent opacity={.7} blending={THREE.AdditiveBlending} depthWrite={false}/></mesh>
-        <mesh position={[0,0,.65]} rotation={[Math.PI/2,0,0]}><coneGeometry args={[.035,1.2,8]}/><meshBasicMaterial color="#3d8fff" transparent opacity={.22} blending={THREE.AdditiveBlending} depthWrite={false}/></mesh>
-      </group>)}
-    </group>
-    <pointLight position={[0,0,.55]} intensity={.8} distance={2} color="#65baff"/>
+  return <group ref={group}>
+    <mesh position={[0,-.31,-.64]} rotation={[-.35,0,0]}><boxGeometry args={[.95,.25,.12]}/><meshStandardMaterial color="#1a2023" metalness={.7} roughness={.55}/></mesh>
+    <mesh position={[0,-.245,-.566]} rotation={[-.35,0,0]}><planeGeometry args={[.48,.24]}/><meshBasicMaterial map={screen.texture} toneMapped={false}/></mesh>
+    {[-1,1].map(side=><group key={side}><mesh position={[side*.45,.04,-.65]} rotation={[0,0,side*.23]}><boxGeometry args={[.026,.84,.04]}/><meshStandardMaterial color="#343b3f" metalness={.8} roughness={.4}/></mesh><mesh position={[side*.32,-.29,-.51]}><boxGeometry args={[.12,.06,.08]}/><meshStandardMaterial color="#43484a" metalness={.5}/></mesh></group>)}
+    <mesh position={[0,.42,-.68]}><boxGeometry args={[1,.04,.06]}/><meshStandardMaterial color="#30383e" metalness={.6}/></mesh>
+    <pointLight intensity={.3} distance={1} color="#b7cbd4"/>
   </group>
 }
+
 function WarpStreaks({model,quality}:{model:FlightModel;quality:Quality}) {
   const group=useRef<THREE.Group>(null!)
   const lines=useMemo(()=>{
@@ -59,42 +51,59 @@ export default function FlightScene({model,input,quality,onSnapshot}:{model:Flig
   const {camera,gl}=useThree(),time=useRef(0),report=useRef(0)
   const cameraTarget=useRef(new THREE.Vector3()),cameraPosition=useRef(new THREE.Vector3()),lookMatrix=useRef(new THREE.Matrix4()),cameraRotation=useRef(new THREE.Quaternion())
   const marker=useRef<THREE.Group>(null!)
+  const wasSurface=useRef(false),metrics=useRef({time:0,frames:0})
   useEffect(()=>{
     if(camera instanceof THREE.PerspectiveCamera){camera.clearViewOffset();camera.fov=64;camera.updateProjectionMatrix()}
     const offset=new THREE.Vector3(0,.6,2.6).applyQuaternion(model.orientation)
     camera.position.copy(model.position).add(offset);camera.quaternion.copy(model.orientation)
     const element=gl.domElement
-    let pointer=-1,lastX=0,lastY=0
-    const down=(e:PointerEvent)=>{if(e.button!==0)return;pointer=e.pointerId;lastX=e.clientX;lastY=e.clientY;element.setPointerCapture(pointer);element.focus()}
-    const move=(e:PointerEvent)=>{if(e.pointerId!==pointer)return;input.lookX+=(e.clientX-lastX)*.003;input.lookY+=(e.clientY-lastY)*.003;lastX=e.clientX;lastY=e.clientY}
+    let pointer=-1,lastX=0,lastY=0,epoch=0
+    const down=(e:PointerEvent)=>{if(e.button!==0||model.paused)return;pointer=e.pointerId;epoch=input.epoch;lastX=e.clientX;lastY=e.clientY;element.setPointerCapture(pointer);element.focus()}
+    const move=(e:PointerEvent)=>{if(e.pointerId!==pointer||epoch!==input.epoch||model.paused){pointer=-1;return}input.lookX+=(e.clientX-lastX)*.003;input.lookY+=(e.clientY-lastY)*.003;lastX=e.clientX;lastY=e.clientY}
     const end=()=>{pointer=-1}
-    element.tabIndex=0; element.setAttribute('aria-label','Flight viewport. Drag to steer; W and S adjust throttle.');element.addEventListener('pointerdown',down);element.addEventListener('pointermove',move);element.addEventListener('pointerup',end);element.addEventListener('pointercancel',end);element.addEventListener('lostpointercapture',end)
-    return()=>{element.removeEventListener('pointerdown',down);element.removeEventListener('pointermove',move);element.removeEventListener('pointerup',end);element.removeEventListener('pointercancel',end);element.removeEventListener('lostpointercapture',end)}
+    const cancel=()=>{end();clearInput(input);model.neutralize()}
+    element.tabIndex=0; element.setAttribute('aria-label','Flight viewport. Drag to steer; W and S adjust throttle.');element.addEventListener('pointerdown',down);element.addEventListener('pointermove',move);element.addEventListener('pointerup',end);element.addEventListener('pointercancel',cancel);element.addEventListener('lostpointercapture',end)
+    return()=>{element.removeEventListener('pointerdown',down);element.removeEventListener('pointermove',move);element.removeEventListener('pointerup',end);element.removeEventListener('pointercancel',cancel);element.removeEventListener('lostpointercapture',end)}
   },[camera,gl,input,model])
   useFrame((_,delta)=>{
-    const dt=Math.min(delta,.05)
-    model.update(dt,input);time.current=model.simulationTime
+    const dt=Math.min(delta,.25)
+    for(let elapsed=0;elapsed<dt;elapsed+=.025)model.update(Math.min(.025,dt-elapsed),input)
+    time.current=model.simulationTime
+    metrics.current.time+=delta;metrics.current.frames++;if(metrics.current.time>=1){gl.domElement.dataset.fps=(metrics.current.frames/metrics.current.time).toFixed(1);gl.domElement.dataset.calls=String(gl.info.render.calls);gl.domElement.dataset.triangles=String(gl.info.render.triangles);metrics.current={time:0,frames:0}}
     const cockpit=model.camera==='cockpit'
-    cameraPosition.current.set(0,cockpit?.13:.65,cockpit?-.21:2.8).applyQuaternion(model.orientation).add(model.position)
-    cameraTarget.current.set(0,cockpit?.13:.12,-5).applyQuaternion(model.orientation).add(model.position)
+    const s=model.surface
+    if(s){
+      if(s.phase==='walking'){cameraPosition.current.copy(s.position);cameraTarget.current.copy(s.position).add(new THREE.Vector3(-Math.sin(s.yaw)*Math.cos(s.pitch),Math.sin(s.pitch),-Math.cos(s.yaw)*Math.cos(s.pitch)).multiplyScalar(10))}
+      else{const height=terrainHeight(landing.x,32,s.body)+.9+(s.phase==='descending'?Math.pow(1-Math.min(1,s.timer/4),2)*70:Math.pow(s.timer/4,2)*90);cameraPosition.current.set(landing.x+7,height+5,42);cameraTarget.current.set(landing.x,height,32)}
+    }else{
+      cameraPosition.current.set(0,cockpit?.13:.65,cockpit?-.21:2.8).applyQuaternion(model.orientation).add(model.position)
+      cameraTarget.current.set(0,cockpit?.13:.12,-5).applyQuaternion(model.orientation).add(model.position)
+    }
+    if(!!s!==wasSurface.current){camera.position.copy(cameraPosition.current);wasSurface.current=!!s}
+    const beforeCamera=camera.position.clone()
     camera.position.lerp(cameraPosition.current,1-Math.exp(-dt*(model.warp?9:7)))
     lookMatrix.current.lookAt(camera.position,cameraTarget.current,new THREE.Vector3(0,1,0))
     cameraRotation.current.setFromRotationMatrix(lookMatrix.current)
     camera.quaternion.slerp(cameraRotation.current,1-Math.exp(-dt*8))
     // The camera has its own smaller collision volume, preventing a chase view from entering a planet.
-    for(let i=0;i<centers.length;i++){
-      const offset=camera.position.clone().sub(centers[i]),radius=bodies[i].radius*(i===6?2.3:1.05)+.12
+    if(!s)for(let i=0;i<centers.length;i++){
+      const offset=camera.position.clone().sub(centers[i]),radius=bodies[i].radius*1.05+.12
       if(offset.length()<radius){if(offset.lengthSq()<.001)offset.set(0,1,0);camera.position.copy(centers[i]).add(offset.setLength(radius))}
     }
-    marker.current.position.copy(centers[model.destination])
+    if(!s)camera.position.copy(protectRings(beforeCamera,camera.position,centers[6],new THREE.Vector3(),.12).position)
+    if(s)camera.position.y=Math.max(camera.position.y,terrainHeight(camera.position.x,camera.position.z,s.body)+.35)
+    if(marker.current)marker.current.position.copy(centers[model.destination])
     report.current+=delta
     if(report.current>.08){onSnapshot(model.snapshot());report.current=0}
   },-1)
   return <>
-    <SolarSystem time={time} quality={quality} selected={null} onSelect={i=>model.select(i)} labels={false} orbits fixed/>
-    <directionalLight position={[15,20,10]} intensity={.65} color="#9bc6ef"/>
-    <Wayfarer model={model}/>
-    <WarpStreaks model={model} quality={quality}/>
-    <group ref={marker}><Html position={[0,bodies[model.destination].radius+.8,0]} center zIndexRange={[8,0]} style={{pointerEvents:'none'}}><span className="destination-marker">◇ {bodies[model.destination].name.toUpperCase()}</span></Html></group>
+    {model.surface?<SurfaceScene model={model} quality={quality}/>:<>
+      <SolarSystem time={time} quality={quality} selected={null} onSelect={i=>model.select(i)} labels={false} orbits fixed/>
+      <directionalLight position={[15,20,10]} intensity={.45} color="#bdc7cc"/>
+      <Spacecraft model={model} quality={quality}/><WarpStreaks model={model} quality={quality}/>
+      <group ref={marker}><Html position={[0,bodies[model.destination].radius+.8,0]} center zIndexRange={[8,0]} style={{pointerEvents:'none'}}><span className="destination-marker">◇ {bodies[model.destination].name.toUpperCase()}</span></Html></group>
+      {model.expedition==='rings'&&[3,-1.6].map((y,i)=><mesh key={y} position={ringWorld(new THREE.Vector3(gapRadius,y,0),centers[6])} rotation={[-Math.PI/2,0,.466]}><torusGeometry args={[.2,.015,6,24]}/><meshBasicMaterial color={i?'#b8c4a1':'#aec8d3'}/></mesh>)}
+    </>}
+    <CockpitInterior model={model}/>
   </>
 }

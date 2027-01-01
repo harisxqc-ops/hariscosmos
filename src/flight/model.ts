@@ -1,10 +1,14 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three'
 import { bodies } from '../data'
+import { gapRadius, protectRings, ringDistance, ringLocal, ringOuter, ringWorld } from './rings'
+import { landmark, readScience, rocks, scienceKey, terrainHeight, type ScienceLog, type SurfaceBody } from './terrain'
 
 export const centers = bodies.map(b => new Vector3(Math.cos(b.phase) * b.orbit, 0, Math.sin(b.phase) * b.orbit))
-// Includes the complete spacecraft and, for Saturn, every ring band.
-export const safetyRadius = (i: number) => bodies[i].radius * (i === 6 ? 2.3 : 1.08) + .7
-export const scanRadius = (i: number) => safetyRadius(i) + 2.8
+centers[9]=centers[3].clone().add(new Vector3(3.8,0,-2.8))
+// Planet hull protection; Saturn's annular bands are checked separately.
+export const safetyRadius = (i: number) => bodies[i].radius * 1.08 + .7
+export const approachRadius = (i:number) => i===6?ringOuter+.7:safetyRadius(i)
+export const scanRadius = (i: number) => approachRadius(i) + 2.8
 export type Discovery = { visited: boolean; scanned: boolean }
 export type Journal = Record<string, Discovery>
 export const storageKey = 'cosmos.odyssey.discoveries.v1'
@@ -20,9 +24,9 @@ export function readJournal(): Journal {
     }))
   } catch { return {} }
 }
-export type FlightInput = { keys: Set<string>; lookX: number; lookY: number; stickX: number; stickY: number; boost: boolean; brake: boolean }
-export const newInput = (): FlightInput => ({ keys: new Set(), lookX: 0, lookY: 0, stickX: 0, stickY: 0, boost: false, brake: false })
-export const clearInput = (input: FlightInput) => { input.keys.clear(); input.lookX = input.lookY = input.stickX = input.stickY = 0; input.boost = input.brake = false }
+export type FlightInput = { keys: Set<string>; lookX: number; lookY: number; stickX: number; stickY: number; boost: boolean; brake: boolean; epoch:number }
+export const newInput = (): FlightInput => ({ keys: new Set(), lookX: 0, lookY: 0, stickX: 0, stickY: 0, boost: false, brake: false,epoch:0 })
+export const clearInput = (input: FlightInput) => { input.keys.clear(); input.lookX = input.lookY = input.stickX = input.stickY = 0; input.boost = input.brake = false;input.epoch++ }
 const up = new Vector3(0, 1, 0)
 const facing = (from: Vector3, to: Vector3) => new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(from, to, up))
 
@@ -51,7 +55,7 @@ export function protectedMove(from: Vector3, desired: Vector3, velocity: Vector3
       if (t >= 0 && t < earliest) { earliest = Math.max(0, t - .0001); contact = i }
     }
   }
-  const next = start.addScaledVector(delta, earliest)
+  const next = start.clone().addScaledVector(delta, earliest)
   if (contact >= 0) {
     const normal = next.clone().sub(centers[contact]).normalize()
     const inward = velocity.dot(normal)
@@ -67,14 +71,19 @@ export function protectedMove(from: Vector3, desired: Vector3, velocity: Vector3
     }
   }
   if (next.length() > 100) { next.setLength(100); velocity.multiplyScalar(.2) }
-  return { position: next, contact }
+  const rings=protectRings(start,next,centers[6],velocity)
+  return { position: rings.position, contact:rings.hit?6:contact }
 }
+
+export type Expedition='saturn'|'lunar'|'mars'|'rings'
+export type SurfaceState={body:SurfaceBody;phase:'descending'|'walking'|'ascending';timer:number;position:Vector3;walked:number;scanned:boolean;sampled:boolean;scan:number|null;yaw:number;pitch:number}
 
 export type FlightSnapshot = {
   position: number[]; heading: number; speed: number; throttle: number; destination: number; distance: number;
   clearance: number; nearest: number; warning: string; assist: boolean; warp: number | null;
   scanning: number | null; paused: boolean; camera: 'chase' | 'cockpit'; mission: number;
-  journal: Journal; message: string; storageAvailable: boolean; boost: boolean
+  journal: Journal; message: string; storageAvailable: boolean; boost: boolean;
+  expedition:Expedition;expeditionStage:number;surface:SurfaceState|null;science:ScienceLog;gravity:boolean;fade:number;gapPosition:number[]
 }
 export class FlightModel {
   position = centers[3].clone().add(new Vector3(0, 1.2, 3.5))
@@ -95,6 +104,16 @@ export class FlightModel {
   storageAvailable = true
   boosted = false
   simulationTime = 0
+  expedition:Expedition='saturn'
+  expeditionStage=0
+  surface:SurfaceState|null=null
+  science=readScience()
+  gravity=false
+  fade=0
+  gapCourse:{start:Vector3;timer:number}|null=null
+  gapScan:number|null=null
+  private gapEntered=false
+  private boundInput:FlightInput|null=null
   private actualSpeed = 0
   private orbitAngle = 0
   private yaw = 0
@@ -110,20 +129,22 @@ export class FlightModel {
     }
   }
   select(i: number) {
-    if (this.warp || i < 0 || i >= bodies.length) return
-    if (i !== this.destination) { this.assist = false; this.scanning = null; this.aligning = false }
+    if (this.surface || this.gapCourse || this.warp || i < 0 || i >= bodies.length) return
+    if (i !== this.destination) { this.assist = false; this.scanning = null; this.aligning = false;this.gapScan=null }
     this.destination = i
   }
   setThrottle(value: number) { if (!this.paused && !this.warp) { this.throttle = Math.max(0, Math.min(1, value)); if (value > 0) this.leaveAssist() } }
   leaveAssist() { this.assist = false; this.scanning = null }
-  togglePause() { this.paused = !this.paused }
+  neutralize(){if(this.boundInput)clearInput(this.boundInput);this.throttle=0;this.boosted=false;this.velocity.set(0,0,0);this.actualSpeed=0}
+  setPaused(value:boolean){this.neutralize();this.paused=value}
+  togglePause() { this.setPaused(!this.paused) }
   toggleCamera() { this.camera = this.camera === 'chase' ? 'cockpit' : 'chase' }
   align() { if (!this.paused && !this.warp) { this.leaveAssist(); this.aligning = true; this.throttle = 0; this.velocity.set(0, 0, 0) } }
   startWarp() {
-    if (this.paused || this.warp) return
+    if (this.paused || this.warp || this.surface || this.gapCourse) return
     const target = centers[this.destination]
-    this.leaveAssist(); this.aligning = false; this.throttle = 0; this.velocity.set(0, 0, 0)
-    const end = target.clone().add(new Vector3(.3, .3, 1).normalize().multiplyScalar(safetyRadius(this.destination) + 1.5))
+    this.leaveAssist(); this.aligning = false; this.throttle = 0; this.velocity.set(0, 0, 0);this.gapScan=null
+    const end = target.clone().add(new Vector3(.3, .3, 1).normalize().multiplyScalar(approachRadius(this.destination) + 1.5))
     this.warp = { elapsed: 0, start: this.position.clone(), end, destination: this.destination }
     this.message = `Warp corridor established. Approaching ${bodies[this.destination].name}.`
     if (this.mission === 0) this.mission = 1
@@ -142,6 +163,7 @@ export class FlightModel {
     this.scanning = 0; this.message = this.destination === 6 ? 'Surveying Saturn’s icy rings…' : `Scanning ${bodies[this.destination].name}…`
   }
   reset() {
+    this.neutralize();this.surface=null;this.gapCourse=null;this.gapScan=null;this.expedition='saturn';this.expeditionStage=0;this.gapEntered=false;this.fade=0
     this.position.copy(centers[3]).add(new Vector3(0, 1.2, 3.5)); this.velocity.set(0, 0, 0)
     this.orientation.copy(facing(this.position, centers[6])); this.syncAngles()
     this.throttle = 0; this.destination = 6; this.paused = false; this.camera = 'chase'
@@ -150,8 +172,11 @@ export class FlightModel {
     this.message = 'Flight reset near Earth. Your discoveries are still in the log.'
   }
   update(dt: number, input: FlightInput) {
-    if (this.paused) { input.lookX = input.lookY = 0; return }
+    this.boundInput=input
+    if (this.paused) { clearInput(input);this.throttle=0;this.boosted=false;return }
     dt = Math.min(dt, .05); this.simulationTime += dt; this.warning = ''
+    this.fade=Math.max(0,this.fade-dt*1.5)
+    if(this.surface){this.updateSurface(dt,input);return}
     const k = input.keys
     const steering = Math.abs(input.lookX) + Math.abs(input.lookY) + Math.abs(input.stickX) + Math.abs(input.stickY) > .001 || ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].some(x => k.has(x))
     const manual = steering || ['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','Space'].some(x => k.has(x)) || input.brake
@@ -159,7 +184,12 @@ export class FlightModel {
     const before = this.position.clone()
     let next = before.clone()
     this.boosted = (input.boost || k.has('ShiftLeft') || k.has('ShiftRight')) && !this.assist && !this.warp
-    if (this.warp) {
+    if(this.gapCourse){
+      this.gapCourse.timer+=dt;const t=Math.min(1,this.gapCourse.timer/4),ease=t*t*(3-2*t)
+      next.lerpVectors(this.gapCourse.start,ringWorld(new Vector3(gapRadius,3,0),centers[6]),ease)
+      this.orientation.slerp(facing(next,ringWorld(new Vector3(gapRadius,-3,0),centers[6])),1-Math.exp(-dt*4));this.syncAngles()
+      if(t>=1){this.gapCourse=null;this.expeditionStage=1;this.message='Gate aligned. Raise throttle gently and fly down through the marked gap.'}
+    } else if (this.warp) {
       const warp = this.warp; warp.elapsed += dt
       const t = Math.min(1, warp.elapsed / 4), ease = t*t*(3-2*t)
       next.lerpVectors(warp.start, warp.end, ease)
@@ -171,7 +201,7 @@ export class FlightModel {
       }
     } else if (this.assist) {
       this.orbitAngle += dt * .12
-      const r = safetyRadius(this.destination) + 1.3
+      const r = approachRadius(this.destination) + 1.3
       const orbitPoint = centers[this.destination].clone().add(new Vector3(Math.cos(this.orbitAngle)*r, .55, Math.sin(this.orbitAngle)*r))
       next.lerp(orbitPoint, 1 - Math.exp(-dt * 2))
       this.orientation.slerp(facing(this.position, centers[this.destination]), 1 - Math.exp(-dt * 3)); this.syncAngles()
@@ -193,6 +223,7 @@ export class FlightModel {
       desired.z = -this.throttle * (this.boosted ? 12 : 4)
       desired.applyQuaternion(this.orientation)
       this.velocity.lerp(desired, 1 - Math.exp(-dt * (braking ? 10 : 2.4)))
+      if(this.gravity&&!braking){const to=centers[this.destination].clone().sub(this.position),d=to.length();if(d<scanRadius(this.destination)+6)this.velocity.addScaledVector(to.normalize(),dt*.16)}
       next.addScaledVector(this.velocity, dt)
     }
     input.lookX = input.lookY = 0
@@ -224,13 +255,43 @@ export class FlightModel {
     if (this.mission === 3 && this.ringSurvey && !this.warp && this.position.distanceTo(centers[3]) < scanRadius(3)) {
       this.mission = 4; this.message = 'Mission complete. Saturn’s ring survey is home. The rest of the solar system is yours.'
     }
+    if(this.expedition==='rings'&&this.expeditionStage===1){const q=ringLocal(this.position,centers[6]),r=Math.hypot(q.x,q.z);if(q.y>1.4)this.gapEntered=true;if(this.gapEntered&&q.y< -1.4&&r>1.9*1.55+.7&&r<3*1.55-.7){this.expeditionStage=2;this.message='Gap traversed. Brake, then scan the gap structure.'}}
+    if(this.gapScan!==null){if(this.actualSpeed>.5)this.gapScan=null;else{this.gapScan+=dt;if(this.gapScan>=3){this.gapScan=null;this.recordScience('ringGap');this.expeditionStage=3;this.message='Ring-gap expedition complete: passage and stopped survey recorded.'}}}
+  }
+  chooseExpedition(value:Expedition){if(this.surface||this.warp||this.gapCourse)return;this.neutralize();this.leaveAssist();this.expedition=value;this.expeditionStage=0;this.gapEntered=false;this.gapScan=null;this.select(value==='lunar'?9:value==='mars'?4:6);this.message=value==='saturn'?'Original Saturn mission selected.':`Expedition selected. Warp to ${bodies[this.destination].name}, then follow the field objectives.`}
+  recordScience(key:keyof ScienceLog){this.science={...this.science,[key]:true};try{localStorage.setItem(scienceKey,JSON.stringify(this.science))}catch{this.storageAvailable=false}}
+  land(){
+    if(this.paused||this.warp||this.surface)return
+    if(![4,9].includes(this.destination)){this.message='No solid-surface landing is available here. Saturn is a gas giant.';return}
+    if(!this.assist||this.position.distanceTo(centers[this.destination])>scanRadius(this.destination)||this.actualSpeed>.8){this.message='Landing check failed: approach, engage orbit assist and stabilize below 0.8 u/s.';return}
+    this.neutralize();this.leaveAssist();const body=this.destination===9?'Moon':'Mars'
+    this.surface={body,phase:'descending',timer:0,position:new Vector3(0,terrainHeight(0,32,body)+1.7,32),walked:0,scanned:false,sampled:false,scan:null,yaw:0,pitch:-.035}
+    this.camera='cockpit';this.fade=1;this.message='Descent corridor clear. Transitioning into a local terrain patch.'
+  }
+  takeoff(){if(this.paused||!this.surface||this.surface.phase!=='walking')return;this.neutralize();this.surface.phase='ascending';this.surface.timer=0;this.message='Returning to the ship and ascending to the compressed space scene.'}
+  survey(){if(this.paused)return;if(this.surface){const s=this.surface;if(s.phase==='walking'&&s.position.distanceTo(new Vector3(landmark.x,s.position.y,landmark.z))<6&&s.walked>=12&&this.actualSpeed<.5){s.scan=0;this.message='Surveying the landmark…'}else this.message='Walk to the survey beacon, explore at least 12 m, and stop before scanning.'}else if(this.expedition==='rings'&&this.expeditionStage===2&&this.actualSpeed<.5){this.gapScan=0;this.message='Surveying gap structure. Hold position for three seconds.'}}
+  collectSample(){const s=this.surface;if(this.paused||!s||s.phase!=='walking'||!s.scanned||Math.hypot(s.position.x,s.position.z-4)>6)return;s.sampled=true;this.recordScience(s.body==='Moon'?'lunarSample':'marsSample');this.expeditionStage=3;this.message='Sample sealed. Take off to complete the expedition.'}
+  plotGap(){if(this.paused||this.warp||this.surface||this.position.distanceTo(centers[6])>scanRadius(6))return;this.neutralize();this.leaveAssist();this.select(6);this.gapCourse={start:this.position.clone(),timer:0};this.message='Approaching the widened ring gap. You will fly the crossing manually.'}
+  private updateSurface(dt:number,input:FlightInput){
+    const s=this.surface!;s.timer+=dt
+    if(s.phase==='descending'){this.fade=Math.max(0,1-s.timer/1.2);if(s.timer>=4){s.phase='walking';this.expeditionStage=1;this.message='Landed. Walk toward the survey beacon; W/S or throttle moves forward/back, A/D strafes.'}return}
+    if(s.phase==='ascending'){this.fade=Math.max(0,(s.timer-3)/1);if(s.timer>=4){if(s.scanned&&s.sampled){this.recordScience(s.body==='Moon'?'lunarMission':'marsMission');this.expeditionStage=4}this.position.copy(centers[this.destination]).add(new Vector3(.3,.3,1).normalize().multiplyScalar(approachRadius(this.destination)+1.5));this.orientation.copy(facing(this.position,centers[this.destination]));this.syncAngles();this.surface=null;this.camera='chase';this.fade=1;this.message='Takeoff complete. Back in space; discoveries retained.'}return}
+    const k=input.keys;s.yaw-=input.lookX+(input.stickX+Number(k.has('ArrowRight'))-Number(k.has('ArrowLeft')))*dt*1.2;s.pitch=Math.max(-1.1,Math.min(1.1,s.pitch-input.lookY-(input.stickY+Number(k.has('ArrowDown'))-Number(k.has('ArrowUp')))*dt*.8));input.lookX=input.lookY=0
+    if(k.has('Space')||input.brake)this.throttle=0
+    const forward=Number(k.has('KeyW'))-Number(k.has('KeyS'))+this.throttle,strafe=Number(k.has('KeyD'))-Number(k.has('KeyA'))
+    const move=new Vector3(strafe,0,-forward).clampLength(0,1).multiplyScalar(dt*4).applyAxisAngle(up,s.yaw)
+    const next=s.position.clone().add(move);if(Math.hypot(next.x,next.z)>155){this.warning='SURVEY BOUNDARY · TURN BACK';return}
+    for(const r of rocks){const d=Math.hypot(next.x-r.x,next.z-r.z);if(d<r.r+.4){next.x=s.position.x;next.z=s.position.z;break}}
+    const ground=terrainHeight(next.x,next.z,s.body);if(Math.abs(ground-(s.position.y-1.7))<.7){const traveled=Math.hypot(next.x-s.position.x,next.z-s.position.z);s.walked+=traveled;this.actualSpeed=traveled/dt;next.y=ground+1.7;s.position.copy(next)}else this.actualSpeed=0
+    if(s.scan!==null){if(this.actualSpeed>.2||Math.hypot(s.position.x,s.position.z-4)>6)s.scan=null;else {s.scan+=dt/3;if(s.scan>=1){s.scan=null;s.scanned=true;this.expeditionStage=2;this.recordScience(s.body==='Moon'?'lunarSurvey':'marsSurvey');this.message='Landmark surveyed. Collect a sample at the beacon, then take off.'}}}
   }
   snapshot(): FlightSnapshot {
     const distances = centers.map((c,i) => this.position.distanceTo(c) - safetyRadius(i))
-    const clearance = Math.min(...distances)
+    const clearance = Math.min(...distances,ringDistance(this.position,centers[6]))
     return {position:this.position.toArray(),heading:this.yaw,speed:this.actualSpeed,throttle:this.throttle,destination:this.destination,
       distance:this.position.distanceTo(centers[this.destination]),clearance,nearest:distances.indexOf(clearance),warning:this.warning,assist:this.assist,
       warp:this.warp ? Math.min(1,this.warp.elapsed/4) : null,scanning:this.scanning,paused:this.paused,camera:this.camera,mission:this.mission,
-      journal:this.journal,message:this.message,storageAvailable:this.storageAvailable,boost:this.boosted}
+      journal:this.journal,message:this.message,storageAvailable:this.storageAvailable,boost:this.boosted,
+      expedition:this.expedition,expeditionStage:this.expeditionStage,surface:this.surface?{...this.surface,position:this.surface.position.clone()}:null,science:this.science,gravity:this.gravity,fade:this.fade,gapPosition:ringLocal(this.position,centers[6]).toArray()}
   }
 }
