@@ -1,6 +1,6 @@
 # Cosmos: Odyssey — final Phase 4 verification
 
-Started from local checkpoint `e8dd350`. No deployment, push, backend, account or paid service was used.
+Started from local checkpoint `e8dd350`. Phase 4 verification was completed locally before publication. The app has no backend, user account or paid service.
 
 ## Delivered
 
@@ -38,4 +38,4 @@ Real browser captures: `screenshots/phase4/ship-launch.png`, `cockpit.png`, `moo
 
 The ship and cockpit remain procedural game art with visible geometric edges. The surface patches are bounded guided landing sites, with one landmark each, rather than global terrain. Clouds, craters, haze and lighting are artistic approximations, not scientific maps or physical scattering. Saturn's flyable gap is deliberately widened and ring particles are omitted. Flight/orbit/gravity are illustrative. Sound is simple synthesis without spatial occlusion. The 3D cockpit display is functional but its small type and overlay layout could be refined further. Low trades resolution and shadows for speed. Long-session memory stability, actual Radeon GPU rendering and physical touch devices need separate validation.
 
-This completes the final local portfolio version. There are no further phases in this project plan.
+This completes the final portfolio version. It was subsequently published at [hariscosmos.vercel.app](https://hariscosmos.vercel.app/) from the GitHub repository [harisxqc-ops/hariscosmos](https://github.com/harisxqc-ops/hariscosmos). There are no further phases in this project plan.

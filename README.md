@@ -1,6 +1,6 @@
 # Cosmos: Odyssey · Final (Phase 4)
 
-A local 3D explorer and arcade game extending checkpoint `922911d` in place with Vite, React, TypeScript, Three.js, React Three Fiber and Drei. Observatory, Pilot, the original Saturn mission and existing discovery records are preserved. No accounts, backend, paid services, remote runtime assets, deployment or push.
+A 3D explorer and arcade game extending checkpoint `922911d` in place with Vite, React, TypeScript, Three.js, React Three Fiber and Drei. Observatory, Pilot, the original Saturn mission and existing discovery records are preserved. The app has no user accounts, backend, paid services or remote runtime assets. [Play the published version](https://hariscosmos.vercel.app/) or run it locally below.
 
 Phase 4 continues from checkpoint `e8dd350`. A short first-launch tutorial advances from actual flight actions and can be dismissed; completion is saved locally. Procedural engine hum, launch, warp, orbit, alert, scan, landing, takeoff and footsteps effects use the Web Audio API. The header has mute and volume controls, saved per browser. Browsers require a user gesture before audio starts. There is no music or downloaded sound. Reduced-motion preference keeps camera field of view steady and suppresses warp streaks. Moon and Mars terrain now use multiscale local procedural textures and a modeled survey instrument. Low quality uses 256-pixel terrain tiles; other settings use 512-pixel tiles.
 
