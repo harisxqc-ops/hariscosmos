@@ -52,6 +52,7 @@ export default function FlightScene({model,input,quality,onSnapshot}:{model:Flig
   const cameraTarget=useRef(new THREE.Vector3()),cameraPosition=useRef(new THREE.Vector3()),lookMatrix=useRef(new THREE.Matrix4()),cameraRotation=useRef(new THREE.Quaternion())
   const marker=useRef<THREE.Group>(null!)
   const wasSurface=useRef(false),metrics=useRef({time:0,frames:0})
+  const reducedMotion=useMemo(()=>matchMedia('(prefers-reduced-motion: reduce)').matches,[])
   useEffect(()=>{
     if(camera instanceof THREE.PerspectiveCamera){camera.clearViewOffset();camera.fov=64;camera.updateProjectionMatrix()}
     const offset=new THREE.Vector3(0,.6,2.6).applyQuaternion(model.orientation)
@@ -72,11 +73,13 @@ export default function FlightScene({model,input,quality,onSnapshot}:{model:Flig
     metrics.current.time+=delta;metrics.current.frames++;if(metrics.current.time>=1){gl.domElement.dataset.fps=(metrics.current.frames/metrics.current.time).toFixed(1);gl.domElement.dataset.calls=String(gl.info.render.calls);gl.domElement.dataset.triangles=String(gl.info.render.triangles);metrics.current={time:0,frames:0}}
     const cockpit=model.camera==='cockpit'
     const s=model.surface
+    if(camera instanceof THREE.PerspectiveCamera){const targetFov=reducedMotion?64:model.warp?72:model.assist?58:s?.phase==='descending'?68:s?.phase==='ascending'?70:64;camera.fov=THREE.MathUtils.damp(camera.fov,targetFov,3,dt);camera.updateProjectionMatrix()}
     if(s){
       if(s.phase==='walking'){cameraPosition.current.copy(s.position);cameraTarget.current.copy(s.position).add(new THREE.Vector3(-Math.sin(s.yaw)*Math.cos(s.pitch),Math.sin(s.pitch),-Math.cos(s.yaw)*Math.cos(s.pitch)).multiplyScalar(10))}
       else{const height=terrainHeight(landing.x,32,s.body)+.9+(s.phase==='descending'?Math.pow(1-Math.min(1,s.timer/4),2)*70:Math.pow(s.timer/4,2)*90);cameraPosition.current.set(landing.x+7,height+5,42);cameraTarget.current.set(landing.x,height,32)}
     }else{
-      cameraPosition.current.set(0,cockpit?.13:.65,cockpit?-.21:2.8).applyQuaternion(model.orientation).add(model.position)
+      const chaseDistance=reducedMotion?2.8:model.warp?3.55:model.assist?2.55:2.8+Math.min(.35,model.throttle*.35)
+      cameraPosition.current.set(0,cockpit?.13:.65,cockpit?-.21:chaseDistance).applyQuaternion(model.orientation).add(model.position)
       cameraTarget.current.set(0,cockpit?.13:.12,-5).applyQuaternion(model.orientation).add(model.position)
     }
     if(!!s!==wasSurface.current){camera.position.copy(cameraPosition.current);wasSurface.current=!!s}

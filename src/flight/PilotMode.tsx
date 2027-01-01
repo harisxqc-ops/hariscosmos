@@ -7,6 +7,8 @@ import { centers, clearInput, FlightModel, newInput, readJournal, scanRadius, ty
 import './pilot.css'
 import ExplorationHUD, { ScienceArchive } from './ExplorationHUD'
 import './phase3.css'
+import { FlightAudio } from './audio'
+import './phase4.css'
 
 const missionTitles=['Departure clearance','The long way out','A thousand icy worlds','Bring the discovery home','A journey worth taking']
 const missionDetails=[
@@ -25,6 +27,8 @@ class FlightBoundary extends Component<{children:ReactNode;onFailure:()=>void},{
   render(){return this.state.failed?null:this.props.children}
 }
 function hasWebGL(){try{const c=document.createElement('canvas'),g=c.getContext('webgl2');if(!g)return false;g.getExtension('WEBGL_lose_context')?.loseContext();return true}catch{return false}}
+function saved(key:string){try{return localStorage.getItem(key)}catch{return null}}
+function save(key:string,value:string){try{localStorage.setItem(key,value)}catch{/* Session controls still work. */}}
 function HoldButton({label,field,input,disabled=false}:{label:string;field:'boost'|'brake';input:FlightInput;disabled?:boolean}) {
   const release=()=>{input[field]=false}
   return <button disabled={disabled} className={`hold-control ${field}`} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);input[field]=true}} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onKeyDown={e=>{if(e.code==='Space'||e.code==='Enter'){e.preventDefault();input[field]=true}}} onKeyUp={release} onBlur={release}>{label}<small>{field==='boost'?'SHIFT':'SPACE'}</small></button>
@@ -55,21 +59,42 @@ function Radar({snapshot,onSelect}:{snapshot:FlightSnapshot;onSelect:(i:number)=
 }
 export default function PilotMode({onExit,quality,setQuality}:{onExit:()=>void;quality:Quality;setQuality:(q:Quality)=>void}) {
   const [model]=useState(()=>new FlightModel(readJournal())),[input]=useState(newInput)
+  const [audio]=useState(()=>new FlightAudio()),[muted,setMuted]=useState(()=>saved('cosmos.odyssey.muted.v1')==='true'),[volume,setVolume]=useState(()=>Number(saved('cosmos.odyssey.volume.v1')??'35'))
+  const [tutorial,setTutorial]=useState(()=>saved('cosmos.odyssey.tutorial.v1')!=='done')
+  const priorFlight=useRef({warp:false,assist:false,surface:'space',scan:false,warning:false,position:'',launched:false})
   const [snapshot,setSnapshot]=useState(()=>model.snapshot())
   const [failed,setFailed]=useState(()=>!hasWebGL()),[ready,setReady]=useState(false),[overlay,setOverlay]=useState<'help'|'log'|null>(null)
   const [record,setRecord]=useState('Saturn')
   const priorPause=useRef(false),overlayRef=useRef(overlay);overlayRef.current=overlay
   const sync=()=>setSnapshot(model.snapshot())
-  const command=(action:()=>void)=>{action();sync()}
+  const command=(action:()=>void)=>{audio.unlock();action();sync()}
   const disabled=snapshot.paused||snapshot.warp!==null||failed||!ready||!!model.gapCourse||!!(snapshot.surface&&snapshot.surface.phase!=='walking')
   const near=snapshot.distance<=scanRadius(snapshot.destination)+.5
   const destination=bodies[snapshot.destination]
   const recordBody=bodies.find(b=>b.name===record) || bodies[3]
   const discovered=!!snapshot.journal[recordBody.name]?.scanned
+  useEffect(()=>{audio.setMuted(muted);save('cosmos.odyssey.muted.v1',String(muted))},[audio,muted])
+  useEffect(()=>{audio.setVolume(volume/100);save('cosmos.odyssey.volume.v1',String(volume))},[audio,volume])
+  useEffect(()=>()=>audio.dispose(),[audio])
+  useEffect(()=>{
+    const old=priorFlight.current,phase=snapshot.surface?.phase||'space'
+    if(!old.launched&&snapshot.throttle>.03){audio.cue('launch');old.launched=true}
+    if(!old.warp&&snapshot.warp!==null)audio.cue('warp')
+    if(!old.assist&&snapshot.assist)audio.cue('orbit')
+    if(old.surface==='space'&&phase==='descending')audio.cue('land')
+    if(old.surface==='walking'&&phase==='ascending')audio.cue('takeoff')
+    if(old.scan&&(snapshot.scanning===null)&&!snapshot.surface)audio.cue('scan')
+    if(!old.warning&&!!snapshot.warning)audio.cue('alert')
+    if(phase==='walking'&&snapshot.speed>.5)audio.cue('step')
+    if(tutorial&&(snapshot.mission>=2||snapshot.expeditionStage>=1)){setTutorial(false);save('cosmos.odyssey.tutorial.v1','done')}
+    audio.engine(snapshot.throttle,snapshot.paused||phase==='walking')
+    old.warp=snapshot.warp!==null;old.assist=snapshot.assist;old.surface=phase;old.scan=snapshot.scanning!==null;old.warning=!!snapshot.warning;old.position=snapshot.position.join(',')
+  },[snapshot,audio,tutorial])
   useEffect(()=>{
     const editable=(target:EventTarget|null)=>target instanceof HTMLElement&&!!target.closest('input,select,textarea,[role="dialog"]')
     const down=(e:KeyboardEvent)=>{
       if(editable(e.target))return
+      audio.unlock()
       if(e.repeat&&!input.keys.has(e.code))return
       if(e.target instanceof HTMLElement&&e.target.closest('button,a')&&['Space','Enter'].includes(e.code))return
       if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault()
@@ -86,9 +111,10 @@ export default function PilotMode({onExit,quality,setQuality}:{onExit:()=>void;q
     const blur=()=>{clearInput(input);model.setPaused(true);if(overlayRef.current)priorPause.current=true;setSnapshot(model.snapshot())}
     const cancel=()=>{clearInput(input);model.neutralize();setSnapshot(model.snapshot())}
     const visibility=()=>{if(document.hidden)blur()}
-    window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);window.addEventListener('pointercancel',cancel);document.addEventListener('visibilitychange',visibility)
-    return()=>{clearInput(input);window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);window.removeEventListener('pointercancel',cancel);document.removeEventListener('visibilitychange',visibility)}
-  },[input,model])
+    const unlock=()=>audio.unlock()
+    window.addEventListener('pointerdown',unlock);window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);window.addEventListener('pointercancel',cancel);document.addEventListener('visibilitychange',visibility)
+    return()=>{clearInput(input);window.removeEventListener('pointerdown',unlock);window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);window.removeEventListener('pointercancel',cancel);document.removeEventListener('visibilitychange',visibility)}
+  },[input,model,audio])
   const showOverlay=(value:'help'|'log')=>{priorPause.current=model.paused;clearInput(input);model.setPaused(true);setOverlay(value);sync()}
   const closeOverlay=()=>{clearInput(input);setOverlay(null);model.setPaused(priorPause.current);sync()}
   useEffect(()=>{
@@ -105,9 +131,10 @@ export default function PilotMode({onExit,quality,setQuality}:{onExit:()=>void;q
     document.addEventListener('keydown',trap,true);return()=>document.removeEventListener('keydown',trap,true)
   },[overlay,model,input])
   return <main className={`pilot-mode ${snapshot.camera==='cockpit'?'cockpit-view':''} ${snapshot.warp!==null?'in-warp':''} ${snapshot.surface?'surface-active':''} ${snapshot.expedition!=='saturn'?'expedition-active':''}`} data-quality={quality} data-testid="flight-state" data-position={snapshot.position.join(',')} data-clearance={snapshot.clearance} data-heading={snapshot.heading} data-mission={snapshot.mission} data-camera={snapshot.camera} data-warp={snapshot.warp!==null} data-paused={snapshot.paused} data-surface-time={snapshot.surface?.timer} data-surface={snapshot.surface?.phase||'space'} data-expedition={snapshot.expedition} data-stage={snapshot.expeditionStage} data-local-position={snapshot.surface?.position.toArray().join(',')} data-gap-position={snapshot.gapPosition.join(',')}>
-    <div className="flight-canvas">{!failed&&<FlightBoundary onFailure={()=>setFailed(true)}><Canvas shadows={quality!=="Low"} camera={{fov:64,near:.035,far:550}} dpr={quality==='Low'?Math.min(1,900/innerWidth):quality==='High'?[1,2]:[1,1.5]} gl={{antialias:quality!=='Low'}} onCreated={({gl})=>{setReady(true);gl.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();clearInput(input);model.paused=true;setFailed(true)},{once:true})}}><FlightScene model={model} input={input} quality={quality} onSnapshot={setSnapshot}/></Canvas></FlightBoundary>}</div>
+    <div className="flight-canvas">{!failed&&<FlightBoundary onFailure={()=>setFailed(true)}><Canvas shadows={quality!=="Low"} camera={{fov:64,near:.035,far:550}} dpr={quality==='Low'?Math.min(1,800/innerWidth):quality==='High'?[1,2]:[1,1.5]} gl={{antialias:quality!=='Low'}} onCreated={({gl})=>{setReady(true);gl.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();clearInput(input);model.paused=true;setFailed(true)},{once:true})}}><FlightScene model={model} input={input} quality={quality} onSnapshot={setSnapshot}/></Canvas></FlightBoundary>}</div>
     <div className="flight-vignette"/>
-    <header className="flight-header"><button className="odyssey-brand" onClick={onExit} aria-label="Return to Observatory"><span>◈</span><div>COSMOS<small>O D Y S S E Y</small></div></button><div className="mode-switch"><button onClick={onExit}>Observatory</button><span>Pilot mode <i/></span></div><div className="flight-top-actions"><label className="flight-quality">QUALITY<select aria-label="Flight quality" value={quality} onChange={e=>setQuality(e.target.value as Quality)}><option>Low</option><option>Balanced</option><option>High</option></select></label><button aria-label="Flight manual" onClick={()=>showOverlay('help')}>?</button><button className="log-launch" onClick={()=>showOverlay('log')}>Discovery log <span>{Object.values(snapshot.journal).filter(d=>d.scanned).length}/{bodies.length}</span></button></div></header>
+    <header className="flight-header"><button className="odyssey-brand" onClick={onExit} aria-label="Return to Observatory"><span>◈</span><div>COSMOS<small>O D Y S S E Y</small></div></button><div className="mode-switch"><button onClick={onExit}>Observatory</button><span>Pilot mode <i/></span></div><div className="flight-top-actions"><div className="audio-control"><button aria-label={muted?'Unmute effects':'Mute effects'} onClick={()=>{audio.unlock();setMuted(!muted)}}>{muted?'◌':'♪'}</button><input aria-label="Effects volume" type="range" min="0" max="100" value={volume} onChange={e=>setVolume(Number(e.target.value))}/></div><label className="flight-quality">QUALITY<select aria-label="Flight quality" value={quality} onChange={e=>setQuality(e.target.value as Quality)}><option>Low</option><option>Balanced</option><option>High</option></select></label><button aria-label="Flight manual" onClick={()=>showOverlay('help')}>?</button><button className="log-launch" onClick={()=>showOverlay('log')}>Discovery log <span>{Object.values(snapshot.journal).filter(d=>d.scanned).length}/{bodies.length}</span></button></div></header>
+    {tutorial&&!snapshot.surface&&<aside className="launch-tutorial flight-glass" aria-label="First launch tutorial"><span className="flight-eyebrow">FLIGHT TRAINING / {snapshot.mission>=1?'02':'01'}</span><strong>{snapshot.mission>=1?'Plot your first course':'Launch the Wayfarer'}</strong><p>{snapshot.mission>=1?'Saturn is selected. Use Engage warp, then Enter orbit when you arrive.':'Raise throttle with W or the slider. Drag the viewport to steer; Space brakes.'}</p><button onClick={()=>{setTutorial(false);save('cosmos.odyssey.tutorial.v1','done')}}>Dismiss tutorial</button></aside>}
     <section className="mission-card"><span className="flight-eyebrow">FIRST EXPEDITION <b>0{Math.min(snapshot.mission+1,4)} / 04</b></span><h1>{missionTitles[snapshot.mission]}</h1><p>{missionDetails[snapshot.mission]}</p><div className="mission-progress">{[0,1,2,3].map(i=><span key={i} className={snapshot.mission>=i?'done':''}/>)}</div></section>
     <section className="navigation-card flight-glass"><span className="flight-eyebrow">NAVIGATION / DESTINATION</span><label className="destination-select"><span className={`mini-planet mini-${destination.name.toLowerCase()}`} style={{'--planet-color':destination.color} as React.CSSProperties}/><select aria-label="Flight destination" disabled={snapshot.warp!==null||failed} value={snapshot.destination} onChange={e=>command(()=>model.select(Number(e.target.value)))}>{bodies.map((b,i)=><option key={b.name} value={i}>{b.name}</option>)}</select></label><div className="distance-readout"><strong>{snapshot.distance.toFixed(1)}</strong><span>u to center<br/>fictional distance</span></div><div className="navigation-buttons"><button disabled={disabled} onClick={()=>command(()=>model.align())}>Align course</button><button className="warp-button" disabled={disabled} onClick={()=>command(()=>model.startWarp())}>Engage warp <span>↗</span></button></div><Radar snapshot={snapshot} onSelect={i=>command(()=>model.select(i))}/></section>
     <div className="flight-reticle" aria-hidden="true"><span/><i/><span/></div>
@@ -118,7 +145,7 @@ export default function PilotMode({onExit,quality,setQuality}:{onExit:()=>void;q
     <section className="flight-bottom">
       <div className="flight-actions"><div className="flight-state-label"><i/>{snapshot.paused?'FLIGHT PAUSED':snapshot.warp!==null?'WARP TRANSIT':snapshot.assist?'ORBIT ASSIST':'MANUAL FLIGHT'}</div><div className="action-group"><button disabled={failed} onClick={()=>command(()=>{clearInput(input);model.togglePause()})}>{snapshot.paused?'Resume flight':'Pause flight'}</button><button disabled={failed} onClick={()=>command(()=>model.toggleCamera())}>{snapshot.camera==='chase'?'Cockpit view':'Third-person view'}</button><button onClick={()=>command(()=>{clearInput(input);model.reset()})}>Reset flight</button></div></div>
       <div className="flight-instruments flight-glass"><div className="speed-instrument"><span className="flight-eyebrow">VELOCITY</span><strong data-testid="flight-speed">{snapshot.speed.toFixed(1)}<small>{snapshot.surface?"m/s":"u/s"}</small></strong><span>{snapshot.boost?'BOOST ACTIVE':'ARCADE FLIGHT'}</span></div><label className="throttle-instrument"><span>THROTTLE <b>{Math.round(snapshot.throttle*100)}%</b></span><input aria-label="Flight throttle" type="range" min="0" max="100" step="1" value={Math.round(snapshot.throttle*100)} disabled={disabled} onChange={e=>command(()=>model.setThrottle(Number(e.target.value)/100))}/><small>W / S TO ADJUST</small></label><div className="flight-hold-buttons"><HoldButton label="Boost" field="boost" input={input} disabled={disabled}/><HoldButton label="Brake" field="brake" input={input} disabled={disabled}/></div><div className="scan-controls"><button disabled={disabled||!near} className={snapshot.assist?'enabled':''} onClick={()=>command(()=>model.toggleAssist())}>{snapshot.assist?'Leave orbit':'Enter orbit'}</button><button disabled={disabled||!snapshot.assist||snapshot.scanning!==null} className="scan-button" onClick={()=>command(()=>model.startScan())}>{snapshot.scanning!==null?`Scanning ${Math.round(snapshot.scanning*100)}%`:destination.name==='Saturn'?'Scan rings':'Scan planet'}</button></div></div>
-      <footer className="flight-footer"><span>WAYFARER / LOCAL FLIGHT <b>PHASE 03</b></span><span>Fictional flight & warp · Compressed sizes / distances · Not to scale</span><span className="desktop-flight-hint">Drag to steer · WASD · Shift boost · Space brake</span></footer>
+      <footer className="flight-footer"><span>WAYFARER / LOCAL FLIGHT <b>PHASE 04</b></span><span>Fictional flight & warp · Compressed sizes / distances · Not to scale</span><span className="desktop-flight-hint">Drag to steer · WASD · Shift boost · Space brake</span></footer>
     </section>
     <FlightStick input={input} disabled={disabled}/>
     {snapshot.paused&&!overlay&&!failed&&<div className="pause-banner">FLIGHT PAUSED <small>Press P or Resume flight to continue</small></div>}

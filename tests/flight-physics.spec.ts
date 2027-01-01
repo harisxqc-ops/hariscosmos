@@ -44,3 +44,13 @@ test('orbit safety, interrupted scans, pause, mission completion and recovery re
   expect(model.mission).toBe(4)
   model.reset();expect(model.mission).toBe(0);expect(model.journal.Saturn.scanned).toBeTruthy();expect(model.snapshot().clearance).toBeGreaterThan(0)
 })
+
+test('boost reaches arcade cruise speed in clear space and braking stops it',()=>{
+  const model=new FlightModel(),input=newInput()
+  model.position.set(0,30,0);model.setThrottle(1);input.boost=true
+  for(let i=0;i<90;i++)model.update(1/60,input)
+  expect(model.snapshot().speed).toBeGreaterThan(8)
+  input.boost=false;input.brake=true
+  for(let i=0;i<90;i++)model.update(1/60,input)
+  expect(model.snapshot().speed).toBeLessThan(.2)
+})

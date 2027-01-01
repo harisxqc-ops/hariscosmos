@@ -1,0 +1,47 @@
+import { test, expect } from '@playwright/test'
+import { mkdirSync } from 'node:fs'
+
+test('first launch tutorial advances from flight actions and sound preferences persist',async({page})=>{
+  await page.goto('/');await page.getByRole('button',{name:'Launch Pilot Mode'}).click()
+  await page.getByLabel('Flight quality').selectOption('Low')
+  await expect(page.getByLabel('First launch tutorial')).toContainText('Launch the Wayfarer')
+  await page.getByLabel('Effects volume').fill('22')
+  await page.getByRole('button',{name:'Mute effects'}).click()
+  await expect(page.getByRole('button',{name:'Unmute effects'})).toBeVisible()
+  await page.getByLabel('Flight throttle').fill('25')
+  await expect(page.getByLabel('First launch tutorial')).toContainText('Plot your first course')
+  mkdirSync('screenshots/phase4',{recursive:true})
+  await page.screenshot({path:'screenshots/phase4/ship-launch.png'})
+  await page.getByRole('button',{name:'Dismiss tutorial'}).click()
+  await page.reload();await page.getByRole('button',{name:'Launch Pilot Mode'}).click()
+  await expect(page.getByLabel('First launch tutorial')).toHaveCount(0)
+  await expect(page.getByLabel('Effects volume')).toHaveValue('22')
+  await expect(page.getByRole('button',{name:'Unmute effects'})).toBeVisible()
+})
+
+test('cinematic transitions respect reduced motion and cockpit remains usable',async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.goto('/');await page.getByRole('button',{name:'Launch Pilot Mode'}).click()
+  await page.getByLabel('Flight quality').selectOption('Low')
+  await page.getByRole('button',{name:'Engage warp'}).click()
+  await expect(page.getByTestId('flight-state')).toHaveAttribute('data-warp','false',{timeout:45000})
+  await page.getByRole('button',{name:'Enter orbit',exact:true}).click()
+  await page.getByRole('button',{name:'Cockpit view',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Cockpit brake'})).toBeVisible()
+  await page.getByRole('button',{name:'Cockpit brake'}).click()
+  await expect(page.getByLabel('Flight throttle')).toHaveValue('0')
+  await page.screenshot({path:'screenshots/phase4/cockpit.png'})
+})
+
+test('compact mobile header keeps sound, quality and log controls on one row',async({browser})=>{
+  const context=await browser.newContext({viewport:{width:375,height:667},isMobile:true,hasTouch:true}),page=await context.newPage()
+  await page.goto('/');await page.getByRole('button',{name:'Launch Pilot Mode'}).tap()
+  const brand=await page.getByRole('button',{name:'Return to Observatory'}).boundingBox()
+  const sound=await page.getByLabel('Effects volume').boundingBox()
+  const log=await page.getByRole('button',{name:/Discovery log/}).boundingBox()
+  expect(sound!.y).toBeLessThan(brand!.y+brand!.height)
+  expect(sound!.x).toBeGreaterThan(brand!.x+brand!.width)
+  expect(log!.x+log!.width).toBeLessThanOrEqual(375)
+  await page.screenshot({path:'screenshots/phase4/mobile-header.png'})
+  await context.close()
+})

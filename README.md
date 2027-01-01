@@ -1,6 +1,8 @@
-# Cosmos: Odyssey · Phase 3
+# Cosmos: Odyssey · Final (Phase 4)
 
 A local 3D explorer and arcade game extending checkpoint `922911d` in place with Vite, React, TypeScript, Three.js, React Three Fiber and Drei. Observatory, Pilot, the original Saturn mission and existing discovery records are preserved. No accounts, backend, paid services, remote runtime assets, deployment or push.
+
+Phase 4 continues from checkpoint `e8dd350`. A short first-launch tutorial advances from actual flight actions and can be dismissed; completion is saved locally. Procedural engine hum, launch, warp, orbit, alert, scan, landing, takeoff and footsteps effects use the Web Audio API. The header has mute and volume controls, saved per browser. Browsers require a user gesture before audio starts. There is no music or downloaded sound. Reduced-motion preference keeps camera field of view steady and suppresses warp streaks. Moon and Mars terrain now use multiscale local procedural textures and a modeled survey instrument. Low quality uses 256-pixel terrain tiles; other settings use 512-pixel tiles.
 
 ## Run
 
@@ -65,9 +67,9 @@ Atmospheres use a day-lit rim approximation, not physical scattering. Continents
 
 ## Quality and performance
 
-Low uses fewer stars, planet LOD, simpler terrain/rocks, Lambert ground shading, contact shading, no dynamic shadow maps/atmospheric rim and a desktop drawing-buffer width capped at 900 pixels. Balanced/High add geometry, bump detail and terrain shadows. Rocks are instanced and textures cached. Bounded physics substeps prevent ordinary slow rendering from stretching flight time; stalls beyond 250 ms still slow simulation for safety.
+Low uses fewer stars, planet LOD, simpler terrain/rocks, Lambert ground shading, contact shading, no dynamic shadow maps/atmospheric rim and a desktop drawing-buffer width capped at 800 pixels. Balanced/High add geometry, bump detail and terrain shadows. Rocks are instanced and textures cached. Bounded physics substeps prevent ordinary slow rendering from stretching flight time; stalls beyond 250 ms still slow simulation for safety.
 
-Start on Low with this PC's Radeon HD 8490 (1 GB). Balanced/High are not promised to sustain 60 FPS. `reports/performance.json` records real headless Edge frame timings, actual renderer, draw calls and triangles. Regression tests force SwiftShader; performance measurement uses Edge's default renderer selection. Touch emulation is not physical-phone performance testing. See `reports/verification.md` for results.
+Start on Low with this PC's Radeon HD 8490 (1 GB). Balanced/High are not promised to sustain 60 FPS. `reports/performance.json` records real headless Edge frame timings, actual renderer, draw calls and triangles. Regression tests force SwiftShader; performance measurement uses Edge's default renderer selection. Touch emulation is not physical-phone performance testing. See `reports/final-verification.md` for final results.
 
 ## Sources and asset licenses
 
@@ -83,9 +85,9 @@ Facts are concise original summaries with clickable citations in the logs. Sampl
 
 ## Verification and files
 
-Original 11 tests retained: four Observatory browser tests, three physics tests and four Pilot browser tests. The route test now covers 100 combinations including Moon. Phase 3 adds annular collision/landing checks, browser Moon/Mars fieldwork and persistence, manual ring-gap flight, pause/input recovery, mobile lunar exploration and performance measurement. Final results are in `reports/verification.md`.
+The 18 Phase 3 tests remain. The route test covers 100 combinations including Moon. Final checks add boost/brake physics and browser tests for the tutorial, audio preferences, reduced motion, cockpit and compact mobile header. The full 21-test suite passed; four targeted checks passed after the final mobile and Low refinements. Details are in `reports/final-verification.md`.
 
-Real captures: `screenshots/phase3/`. Regression captures: `screenshots/phase3-regression/`. Earlier archives are preserved. Build output and failure artifacts are ignored by Git.
+Final real captures: `screenshots/phase4/`. Regression captures: `screenshots/phase3-regression/`. Earlier archives are preserved. Build output and failure artifacts are ignored by Git.
 
 - `src/Scene.tsx`, `materials.ts`, `data.ts`: shared solar system, LOD, maps and facts.
 - `src/flight/model.ts`, `rings.ts`: flight, missions and collision protection.
@@ -94,4 +96,4 @@ Real captures: `screenshots/phase3/`. Regression captures: `screenshots/phase3-r
 - `PilotMode.tsx`, `ExplorationHUD.tsx`, `pilot.css`, `phase3.css`: controls, responsive HUD and science archive.
 - `tests/`: regressions, Phase 3 interactions and performance.
 
-Phase 3 stops here. Further work could add terrain variety/landmarks, scientific texture maps, GPU profiling and physical-device testing.
+The final local project stops after Phase 4.
